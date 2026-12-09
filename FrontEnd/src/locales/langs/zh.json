@@ -237,7 +237,8 @@
       "dashboard": "运行概览",
       "cookie": "Cookie 池",
       "log": "调用日志",
-      "settings": "系统设置"
+      "settings": "系统设置",
+      "update": "在线更新"
     },
     "widgets": {
       "title": "组件中心",

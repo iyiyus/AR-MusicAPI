@@ -51,5 +51,16 @@ export const musicRoutes: AppRouteRecord[] = [
       keepAlive: true,
       roles: ['R_SUPER', 'R_ADMIN']
     }
+  },
+  {
+    path: '/update',
+    name: 'MusicUpdate',
+    component: '/music/update',
+    meta: {
+      title: 'menus.music.update',
+      icon: 'ri:download-cloud-2-line',
+      keepAlive: true,
+      roles: ['R_SUPER']
+    }
   }
 ]

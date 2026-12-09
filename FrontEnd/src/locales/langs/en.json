@@ -237,7 +237,8 @@
       "dashboard": "Overview",
       "cookie": "Cookie Pool",
       "log": "Call Logs",
-      "settings": "Settings"
+      "settings": "Settings",
+      "update": "Online Update"
     },
     "widgets": {
       "title": "Components",

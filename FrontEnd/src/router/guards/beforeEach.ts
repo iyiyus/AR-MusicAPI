@@ -69,6 +69,9 @@ let routeInitFailed = false
 // 路由初始化进行中标记，防止并发请求
 let routeInitInProgress = false
 
+// 安装状态检测标记（只检测一次）
+let installChecked = false
+
 /**
  * 获取 pendingLoading 状态
  */
@@ -151,6 +154,28 @@ async function handleRouteGuard(
     NProgress.start()
   }
 
+  // 0. 安装向导页直接放行
+  if (to.path === '/install') {
+    next()
+    return
+  }
+
+  // 0.1 首次进入时检测安装状态，未安装强制跳转向导
+  if (!installChecked) {
+    installChecked = true
+    try {
+      const res = await fetch('/api/install/status').then((r) => r.json())
+      const data = res?.data
+      const installed = typeof data === 'boolean' ? data : data?.installed
+      if (installed === false) {
+        next({ path: '/install', replace: true })
+        return
+      }
+    } catch {
+      // 检测失败不阻塞，按已安装处理（避免网络抖动导致死锁）
+    }
+  }
+
   // 1. 检查登录状态
   if (!handleLoginStatus(to, userStore, next)) {
     return
@@ -217,6 +242,11 @@ function handleLoginStatus(
   userStore: ReturnType<typeof useUserStore>,
   next: NavigationGuardNext
 ): boolean {
+  // 安装页直接放行
+  if (to.path === '/install') {
+    return true
+  }
+
   // 已登录或访问登录页或静态路由，直接放行
   if (userStore.isLogin || to.path === RoutesAlias.Login || isStaticRoute(to.path)) {
     return true

@@ -22,27 +22,44 @@ import (
 
 // Server 聚合依赖并提供路由。
 type Server struct {
-	cfg     *config.Config
-	store   *store.Store
-	registry *music.Registry
-	jwt     *jwtx.Manager
-	startAt time.Time
+	cfg         *config.Config
+	store       *store.Store
+	registry    *music.Registry
+	jwt         *jwtx.Manager
+	startAt     time.Time
+	installMode bool // 未安装时仅开放安装接口
 }
 
-// New 创建 Server。
+// New 创建 Server。st == nil 表示未安装引导模式。
 func New(cfg *config.Config, st *store.Store, reg *music.Registry) *Server {
+	secret := "install-bootstrap-secret"
+	if cfg != nil && cfg.JWT.Secret != "" {
+		secret = cfg.JWT.Secret
+	}
 	return &Server{
-		cfg:      cfg,
-		store:    st,
-		registry: reg,
-		jwt:      jwtx.NewManager(cfg.JWT.Secret),
-		startAt:  time.Now(),
+		cfg:         cfg,
+		store:       st,
+		registry:    reg,
+		jwt:         jwtx.NewManager(secret),
+		startAt:     time.Now(),
+		installMode: st == nil,
 	}
 }
 
 // Handler 构建完整路由（含中间件）。
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+
+	// ---- 安装引导（无需鉴权，支持未安装模式）----
+	mux.HandleFunc("GET /api/install/status", s.handleInstallStatus)
+	mux.HandleFunc("POST /api/install/check-db", s.handleInstallCheckDB)
+	mux.HandleFunc("POST /api/install/register-systemd", s.handleInstallRegisterSystemd)
+	mux.HandleFunc("POST /api/install/run", s.handleInstallRun)
+
+	if s.installMode {
+		log.Printf("[info] 未检测到 install.lock，进入安装引导模式（仅开放 /api/install/*）")
+		return s.withMiddleware(mux)
+	}
 
 	// ---- 认证 ----
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
@@ -67,6 +84,14 @@ func (s *Server) Handler() http.Handler {
 	// ---- 调用日志 ----
 	mux.HandleFunc("GET /api/log/list", s.auth(s.handleLogList))
 	mux.HandleFunc("DELETE /api/log/clear", s.auth(s.handleLogClear))
+
+	// ---- 在线更新（需鉴权）----
+	mux.Handle("GET /api/update/check", s.auth(func(w http.ResponseWriter, r *http.Request, _ *jwtx.Claims) {
+		s.handleUpdateCheck(w, r)
+	}))
+	mux.Handle("POST /api/update/run", s.auth(func(w http.ResponseWriter, r *http.Request, _ *jwtx.Claims) {
+		s.handleUpdateRun(w, r)
+	}))
 
 	// ---- 系统设置 ----
 	mux.HandleFunc("GET /api/settings", s.auth(s.handleSettingsGet))
