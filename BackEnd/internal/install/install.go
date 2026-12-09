@@ -300,7 +300,9 @@ func Run(ctx context.Context, p RunParams) (*Result, error) {
 	}
 
 	// 写 .env：systemd EnvironmentFile 不支持引号，值一律不包裹引号。
-	// 特殊字符（=、空格、# 等）由 EnvironmentFile 按字面处理，无需转义。
+	// 只写"连库/鉴权基础设施"必需项，与参考项目一致：
+	// 管理员账号密码、站点名、服务名已写入数据库（admins / settings 表），
+	// 重启后自动读取，不写 .env。JWT_SECRET 为安全随机密钥，等同于数据库密码级别。
 	env := fmt.Sprintf(`SERVER_PORT=%s
 SERVER_MODE=release
 DB_HOST=%s
@@ -309,13 +311,9 @@ DB_USER=%s
 DB_PASSWORD=%s
 DB_NAME=%s
 JWT_SECRET=%s
-ADMIN_USER=%s
-ADMIN_PASSWORD=%s
-SITE_NAME=%s
-SERVICE_NAME=%s
 `,
 		p.ServerPort, p.DBHost, p.DBPort, p.DBUser, p.DBPassword, p.DBName,
-		p.JWTSecret, p.AdminUser, p.AdminPwd, p.SiteName, p.ServiceName)
+		p.JWTSecret)
 	if err := os.WriteFile(EnvPath(), []byte(env), 0600); err != nil {
 		return nil, fmt.Errorf("写入 .env 失败: %v", err)
 	}

@@ -181,6 +181,9 @@ func (s *Server) handleUpdateRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	service := strings.TrimSpace(req.ServiceName)
+	if service == "" && s.store != nil {
+		service, _ = s.store.GetSetting(ctx, "service_name")
+	}
 	if service == "" && s.cfg != nil {
 		service = s.cfg.Extra.ServiceName
 	}
