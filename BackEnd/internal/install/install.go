@@ -299,17 +299,18 @@ func Run(ctx context.Context, p RunParams) (*Result, error) {
 		return nil, fmt.Errorf("写入站点设置失败: %v", err)
 	}
 
-	// 写 .env（引号包裹，避免特殊字符干扰解析）。
+	// 写 .env：systemd EnvironmentFile 不支持引号，值一律不包裹引号。
+	// 特殊字符（=、空格、# 等）由 EnvironmentFile 按字面处理，无需转义。
 	env := fmt.Sprintf(`SERVER_PORT=%s
 SERVER_MODE=release
 DB_HOST=%s
 DB_PORT=%s
 DB_USER=%s
-DB_PASSWORD="%s"
+DB_PASSWORD=%s
 DB_NAME=%s
-JWT_SECRET="%s"
+JWT_SECRET=%s
 ADMIN_USER=%s
-ADMIN_PASSWORD="%s"
+ADMIN_PASSWORD=%s
 SITE_NAME=%s
 SERVICE_NAME=%s
 `,

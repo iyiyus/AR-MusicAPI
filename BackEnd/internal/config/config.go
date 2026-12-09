@@ -159,8 +159,17 @@ func load(path string) (*Config, error) {
 	return cfg, nil
 }
 
+// cleanEnvValue 去除环境变量值两端可能被 systemd/旧版写入残留的引号。
+func cleanEnvValue(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
+		v = strings.Trim(v, "\"'")
+	}
+	return v
+}
+
 // getEnv 读取无前缀环境变量（安装引导写入的 .env 字段）。
-func getEnv(key string) string { return strings.TrimSpace(os.Getenv(key)) }
+func getEnv(key string) string { return cleanEnvValue(os.Getenv(key)) }
 
 // applyEnv 用环境变量覆盖配置，MUSIC_* 前缀优先级最高。
 func applyEnv(cfg *Config) {
@@ -182,10 +191,10 @@ func applyEnv(cfg *Config) {
 		}
 	}
 	if v, ok := os.LookupEnv("DB_USER"); ok && v != "" {
-		cfg.Database.User = v
+		cfg.Database.User = cleanEnvValue(v)
 	}
 	if v, ok := os.LookupEnv("DB_PASSWORD"); ok {
-		cfg.Database.Password = v
+		cfg.Database.Password = cleanEnvValue(v)
 	}
 	if v := getEnv("DB_NAME"); v != "" {
 		cfg.Database.Name = v
@@ -203,29 +212,29 @@ func applyEnv(cfg *Config) {
 	cfg.Extra.SiteName = getEnv("SITE_NAME")
 
 	// MUSIC_* 前缀（旧版容器化部署，优先级最高）
-	if v := os.Getenv("MUSIC_SERVER_PORT"); v != "" {
+	if v := cleanEnvValue(os.Getenv("MUSIC_SERVER_PORT")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			cfg.Server.Port = n
 		}
 	}
-	if v := os.Getenv("MUSIC_DB_HOST"); v != "" {
+	if v := cleanEnvValue(os.Getenv("MUSIC_DB_HOST")); v != "" {
 		cfg.Database.Host = v
 	}
-	if v := os.Getenv("MUSIC_DB_PORT"); v != "" {
+	if v := cleanEnvValue(os.Getenv("MUSIC_DB_PORT")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			cfg.Database.Port = n
 		}
 	}
-	if v := os.Getenv("MUSIC_DB_USER"); v != "" {
+	if v := cleanEnvValue(os.Getenv("MUSIC_DB_USER")); v != "" {
 		cfg.Database.User = v
 	}
 	if v, ok := os.LookupEnv("MUSIC_DB_PASSWORD"); ok {
-		cfg.Database.Password = v
+		cfg.Database.Password = cleanEnvValue(v)
 	}
-	if v := os.Getenv("MUSIC_DB_NAME"); v != "" {
+	if v := cleanEnvValue(os.Getenv("MUSIC_DB_NAME")); v != "" {
 		cfg.Database.Name = v
 	}
-	if v := os.Getenv("MUSIC_JWT_SECRET"); v != "" {
+	if v := cleanEnvValue(os.Getenv("MUSIC_JWT_SECRET")); v != "" {
 		cfg.JWT.Secret = v
 	}
 }

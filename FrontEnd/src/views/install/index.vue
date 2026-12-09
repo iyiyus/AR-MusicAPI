@@ -244,7 +244,13 @@
   const result = ref<any>({})
   const updateReady = ref(true)
 
+  const stepNames = ['许可协议', '环境检测', '系统配置', '注册服务', '安装完成']
+  const setInstallTitle = () => {
+    document.title = `安装向导 - ${stepNames[currentStep.value] || ''}`
+  }
+
   watch(currentStep, async (val) => {
+    setInstallTitle()
     if (val === 1) {
       try {
         const data: any = await request.get({ url: '/api/install/status' })
@@ -387,6 +393,8 @@
   function goAdmin() { window.location.href = '/#/dashboard' }
 
   onMounted(async () => {
+    // 覆盖路由守卫在 150ms 后设置的通用标题
+    setTimeout(setInstallTitle, 200)
     try {
       const data: any = await request.get({ url: '/api/install/status' })
       if (data?.installed) window.location.href = '/'
