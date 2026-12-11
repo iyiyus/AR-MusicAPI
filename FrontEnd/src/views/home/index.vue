@@ -281,8 +281,8 @@
       type: 'string',
       desc: 'qqmusic / wyy / kugou / qishui，缺省使用默认音源'
     },
-    { name: 'id', type: 'string', desc: '汽水音乐歌曲 ID 或分享链接' },
-    { name: 'name', type: 'string', desc: '歌曲名（必填，汽水音乐请改用 id）' },
+    { name: 'id', type: 'string', desc: '歌曲 ID 或分享链接（汽水音乐可直接传）' },
+    { name: 'name', type: 'string', desc: '歌曲名（汽水音乐也支持）' },
     { name: 'singer', type: 'string', desc: '歌手名，可选，用于避开翻唱、精准命中原唱' }
   ]
 
@@ -417,7 +417,7 @@
   const doSearch = async () => {
     const value = keyword.value.trim()
     if (!value) {
-      ElMessage.warning(source.value === 'qishui' ? '请输入歌曲 ID' : '请输入歌名')
+      ElMessage.warning('请输入歌名、歌曲 ID 或分享链接')
       return
     }
 
@@ -429,10 +429,11 @@
 
     try {
       const singerValue = singer.value.trim()
+      const isQishuiID =
+        source.value === 'qishui' &&
+        (/^\d{10,25}$/.test(value) || /track_id=|qishui\.douyin\.com/i.test(value))
       const res = await searchMusic({
-        ...(source.value === 'qishui'
-          ? { id: value }
-          : { name: value, singer: singerValue || undefined }),
+        ...(isQishuiID ? { id: value } : { name: value, singer: singerValue || undefined }),
         source: source.value === 'all' ? undefined : source.value
       })
 

@@ -149,10 +149,10 @@ pnpm dev
 
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
-| `name` | 是（汽水音乐除外） | 歌曲名，兼容 `keyword` / `s` |
+| `name` | 是 | 歌曲名，兼容 `keyword` / `s`；汽水音乐也支持 |
 | `singer` | 否 | 歌手名，用于优先命中原唱，兼容 `artist` |
 | `source` | 否 | `qqmusic` / `wyy` / `kugou` / `qishui`，缺省取系统设置中的默认音源 |
-| `id` | 否 | 歌曲 ID 或分享链接（汽水音乐必填） |
+| `id` | 否 | 歌曲 ID 或分享链接（汽水音乐可直接传） |
 
 示例：
 
@@ -178,6 +178,8 @@ curl "http://127.0.0.1:8080/api/music/search?name=晴天&singer=周杰伦&source
 ```
 
 > `code` 为 `200` 表示成功；`msg` 非空时通常为提示信息（例如音源未返回直链）。
+
+汽水音乐说明：按 ID / 分享链接解析走 H5 `seo_track` 接口，无需 Cookie；按歌名搜索走 PC `search/mixed` 接口。若上游要求客户端签名，可在 `.env` 中配置 `QISHUI_X_HELIOS`、`QISHUI_X_MEDUSA`，并可选配置 `QISHUI_DEVICE_ID`、`QISHUI_INSTALL_ID`、`QISHUI_FP`。
 
 ### 管理接口（需 `Authorization: <token>`）
 
@@ -211,12 +213,12 @@ curl "http://127.0.0.1:8080/api/music/search?name=晴天&singer=周杰伦&source
 | QQ 音乐 | `qqmusic` | 支持 | 支持 |
 | 网易云音乐 | `wyy` | 支持 | 支持 |
 | 酷狗音乐 | `kugou` | 支持 | 支持 |
-| 汽水音乐 | `qishui` | 不支持 | 支持 |
+| 汽水音乐 | `qishui` | 支持（可能需要签名头 / Cookie） | 支持 |
 
 ## 使用提示
 
-- Cookie 需要填写完整的登录 Cookie（含 `uin`、`skey` 等），否则可能只能拿到封面与歌词
-- QQ 音乐播放直链需要账号开通绿钻，否则 `music_url` 为空，但封面、歌词、详情页仍可正常返回
+- Cookie 需要填写完整的登录 Cookie；QQ 音乐需包含 `uin`、`qqmusic_key` / `qm_keyst`、`pgv_pvid`，否则可能只能拿到封面与歌词
+- QQ 音乐会员歌曲在 Cookie 有效时可正常返回播放直链；未开通相应权益或 Cookie 缺少鉴权字段时 `music_url` 为空
 - 各平台直链均有时效，解析后请尽快使用
 - 公开接口可在系统设置中关闭，关闭后仅登录用户可调用
 

@@ -90,7 +90,7 @@ func (s KuGou) Search(ctx context.Context, keyword, singer, cookie string) (*Res
 
 	note := ""
 	if musicURL == "" {
-		note = "酷狗提示：该歌曲需要会员 Cookie，请先在 Cookie 池添加酷狗登录 Cookie"
+		note = "酷狗提示：未获取到播放直链，可能是付费数字专辑/版权限制，或 Cookie 缺少 kg_mid、kg_dfid、登录态"
 	}
 
 	return &Result{

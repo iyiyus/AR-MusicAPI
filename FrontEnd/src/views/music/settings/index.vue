@@ -157,9 +157,9 @@
             qqmusic / wyy / kugou / qishui，缺省使用默认音源
           </ElDescriptionsItem>
           <ElDescriptionsItem label="id">
-            汽水音乐歌曲 ID 或分享链接
+            歌曲 ID 或分享链接（汽水音乐可直接传）
           </ElDescriptionsItem>
-          <ElDescriptionsItem label="name">歌曲名（必填，汽水音乐请改用 id）</ElDescriptionsItem>
+          <ElDescriptionsItem label="name">歌曲名（汽水音乐也支持）</ElDescriptionsItem>
         </ElDescriptions>
 
         <pre class="art-card-xs p-3 text-xs whitespace-pre-wrap">{{
