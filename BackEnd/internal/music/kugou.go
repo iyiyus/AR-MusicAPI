@@ -5,6 +5,8 @@ import (
 	"crypto/md5"
 	"encoding/base64"
 	"fmt"
+	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -12,9 +14,13 @@ import (
 
 // KuGou 酷狗音乐。
 //
-// 酷狗对匿名请求普遍限权（privilege=10），免费歌曲也需要登录 Cookie。
-// 因此这里同时请求「移动端信息接口」与「PC 播放接口」，任一返回直链即可用。
+// 搜索走 songsearch.kugou.com；播放直链走网页端 r=play/getdata。
+// 该接口强制要求 H5 签名（缺签名返回 err_code 20010），签名算法见 kgSignedQuery。
+// 带会员 Cookie 时会返回付费歌曲的完整直链。
 type KuGou struct{}
+
+// kgSignSalt 酷狗 H5 接口签名盐（取自官方 infSign.min.js）。
+const kgSignSalt = "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt"
 
 // Source 实现 Searcher。
 func (KuGou) Source() string { return "kugou" }
@@ -22,7 +28,7 @@ func (KuGou) Source() string { return "kugou" }
 // Name 实现 Searcher。
 func (KuGou) Name() string { return "酷狗音乐" }
 
-// NeedCookie 实现 Searcher。匿名可用但大概率拿不到直链。
+// NeedCookie 实现 Searcher。匿名可搜到免费歌曲，付费歌曲需要登录 Cookie。
 func (KuGou) NeedCookie() bool { return false }
 
 // Search 实现 Searcher。
@@ -63,34 +69,39 @@ func (s KuGou) Search(ctx context.Context, keyword, singer, cookie string) (*Res
 		singers = str(song["SingerName"])
 	}
 
-	musicURL := str(info["url"])
+	// 直链优先取网页端接口（会员 Cookie 时可拿到付费歌曲），再回退移动端。
+	musicURL := str(play["play_url"])
 	if musicURL == "" {
-		musicURL = str(play["play_url"])
+		musicURL = str(play["play_backup_url"])
+	}
+	if musicURL == "" {
+		musicURL = str(info["url"])
 	}
 
-	cover := strings.ReplaceAll(str(info["album_img"]), "{size}", "500")
+	cover := str(play["img"])
 	if cover == "" {
-		cover = str(play["img"])
+		cover = strings.ReplaceAll(str(info["album_img"]), "{size}", "500")
 	}
 	if cover == "" && albumID != "" {
 		cover = "https://imge.kugou.com/stdmusic/500/" + albumID + ".jpg"
 	}
 
 	var durationMS int64
-	if v, ok := info["timeLength"].(float64); ok && v > 0 {
+	if v, ok := play["timelength"].(float64); ok && v > 0 {
+		durationMS = int64(v)
+	} else if v, ok := info["timeLength"].(float64); ok && v > 0 {
 		durationMS = int64(v)
 	} else if v, ok := song["Duration"].(float64); ok {
 		durationMS = int64(v) * 1000
 	}
 
-	rawLyric := str(play["lyrics"])
-	if cleanLyric(rawLyric) == "" {
-		rawLyric = s.lyric(ctx, hash, title, durationMS, cookie)
-	}
+	rawLyric := s.lyric(ctx, hash, title, durationMS, cookie)
 
 	note := ""
 	if musicURL == "" {
-		note = "酷狗提示：未获取到播放直链，可能是付费数字专辑/版权限制，或 Cookie 缺少 kg_mid、kg_dfid、登录态"
+		note = "酷狗未返回播放直链：该歌曲可能需要付费/会员权益，或 Cookie 登录态已失效"
+	} else if v, ok := play["is_free_part"].(float64); ok && v == 1 {
+		note = "酷狗仅返回了试听片段，完整播放需要会员 Cookie"
 	}
 
 	return &Result{
@@ -108,7 +119,7 @@ func (s KuGou) Search(ctx context.Context, keyword, singer, cookie string) (*Res
 	}, nil
 }
 
-// songInfo 移动端歌曲信息接口（含直链、封面、时长、限权状态）。
+// songInfo 移动端歌曲信息接口（UTF-8，含歌名、歌手、封面）。
 func (KuGou) songInfo(ctx context.Context, hash, cookie string) map[string]interface{} {
 	reqURL := "https://m.kugou.com/app/i/getSongInfo.php?hash=" + queryEscape(hash) + "&cmd=playInfo"
 	data, err := getJSON(ctx, reqURL, cookie, map[string]string{
@@ -121,11 +132,18 @@ func (KuGou) songInfo(ctx context.Context, hash, cookie string) map[string]inter
 	return data
 }
 
-// playData PC 端播放接口（含歌词）。
+// playData 网页端播放接口，返回直链、封面、时长与限权字段。
+//
+// 接口要求 H5 签名，缺签名会返回 err_code 20010（参数错误）。
 func (KuGou) playData(ctx context.Context, hash, albumID, cookie string) map[string]interface{} {
-	reqURL := fmt.Sprintf(
-		"https://wwwapi.kugou.com/yy/index.php?r=play/getdata&hash=%s&album_id=%s&platid=4&dfid=-&appid=1014&_=%d",
-		queryEscape(hash), queryEscape(albumID), time.Now().UnixMilli())
+	params := map[string]string{
+		"r":    "play/getdata",
+		"hash": hash,
+	}
+	if albumID != "" {
+		params["album_id"] = albumID
+	}
+	reqURL := "https://wwwapi.kugou.com/yy/index.php?" + kgSignedQuery(cookie, params)
 
 	data, err := getJSON(ctx, reqURL, cookie, map[string]string{"Referer": "https://www.kugou.com/"})
 	if err != nil {
@@ -134,7 +152,62 @@ func (KuGou) playData(ctx context.Context, hash, albumID, cookie string) map[str
 	return obj(data["data"])
 }
 
-// lyric 从酷狗歌词库获取歌词（返回 base64 编码的 LRC）。
+// kgSignedQuery 复刻酷狗 H5 签名（官方 infSign.min.js）：
+//
+//	signature = md5(salt + "k1=v1k2=v2..."（按 key 升序）+ salt)
+//
+// 公共参数为 srcappid/appid/clientver/clienttime/mid/uuid/dfid/platid/userid/token，
+// 其中 mid、dfid、userid、token 从登录 Cookie 中取，缺失时用随机值与匿名值兜底。
+func kgSignedQuery(cookie string, params map[string]string) string {
+	mid := cookieValue(cookie, "kg_mid")
+	if mid == "" {
+		mid = randomHex()
+	}
+	dfid := cookieValue(cookie, "kg_dfid")
+	if dfid == "" {
+		dfid = "-"
+	}
+	userID := cookieValue(cookie, "KugooID")
+	if userID == "" {
+		userID = "0"
+	}
+
+	all := map[string]string{
+		"srcappid":   "2919",
+		"appid":      "1014",
+		"clientver":  "20000",
+		"clienttime": strconv.FormatInt(time.Now().UnixMilli(), 10),
+		"mid":        mid,
+		"uuid":       mid,
+		"dfid":       dfid,
+		"platid":     "4",
+		"userid":     userID,
+		"token":      cookieValue(cookie, "t"),
+	}
+	for k, v := range params {
+		all[k] = v
+	}
+
+	keys := make([]string, 0, len(all))
+	for k := range all {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	var sb strings.Builder
+	for _, k := range keys {
+		sb.WriteString(k + "=" + all[k])
+	}
+	all["signature"] = fmt.Sprintf("%x", md5.Sum([]byte(kgSignSalt+sb.String()+kgSignSalt)))
+
+	query := url.Values{}
+	for k, v := range all {
+		query.Set(k, v)
+	}
+	return query.Encode()
+}
+
+// lyric 从酷狗歌词库获取歌词（返回 LRC 文本）。
 func (KuGou) lyric(ctx context.Context, hash, title string, durationMS int64, cookie string) string {
 	searchURL := fmt.Sprintf(
 		"https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=%s&duration=%d&hash=%s",
