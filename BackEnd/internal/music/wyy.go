@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -24,36 +25,17 @@ var neteaseHeaders = map[string]string{"Referer": "https://music.163.com/"}
 
 // Search 实现 Searcher。
 func (s NetEase) Search(ctx context.Context, keyword, singer, cookie string) (*Result, error) {
-	searchURL := "https://music.163.com/api/search/get/web?s=" + queryEscape(keyword) +
-		"&type=1&offset=0&limit=20"
-
-	raw, err := doRequest(ctx, searchURL, httpOptions{
-		Method:  http.MethodPost,
-		Body:    "",
-		Cookie:  cookie,
-		Headers: neteaseHeaders,
-	})
-	if err != nil {
-		return nil, err
-	}
-	data, err := parseJSON(raw)
-	if err != nil {
-		return nil, err
-	}
-
-	songs := arr(dig(data, "result", "songs"))
+	songs := s.searchSongs(ctx, keyword, cookie)
 	if len(songs) == 0 {
 		return nil, ErrNotFound
 	}
 	song := pickBestSong(songs, keyword, singer, func(m map[string]interface{}) string {
 		return str(m["name"])
-	}, func(m map[string]interface{}) string {
-		return joinSingers(arr(m["artists"]), "name")
-	})
+	}, neteaseSingers)
 
 	songID := str(song["id"])
 	title := str(song["name"])
-	singers := joinSingers(arr(song["artists"]), "name")
+	singers := neteaseSingers(song)
 	cover, durationMS := s.detail(ctx, songID, cookie)
 	rawLyric := s.lyric(ctx, songID, cookie)
 
@@ -69,6 +51,57 @@ func (s NetEase) Search(ctx context.Context, keyword, singer, cookie string) (*R
 		LyricLRC:   rawLyric,
 		DurationMS: durationMS,
 	}, nil
+}
+
+// neteaseSingers 兼容旧版 artists 与新版 cloudsearch 的 ar 字段。
+func neteaseSingers(m map[string]interface{}) string {
+	if list := arr(m["artists"]); len(list) > 0 {
+		return joinSingers(list, "name")
+	}
+	return joinSingers(arr(m["ar"]), "name")
+}
+
+// searchSongs 依次尝试当前网页版搜索接口与旧版接口；带 Cookie 无结果时去掉 Cookie 再试一次。
+func (s NetEase) searchSongs(ctx context.Context, keyword, cookie string) []interface{} {
+	form := url.Values{
+		"s":      {keyword},
+		"type":   {"1"},
+		"offset": {"0"},
+		"limit":  {"30"},
+	}.Encode()
+	cloudHeaders := map[string]string{
+		"Referer":      "https://music.163.com/",
+		"Content-Type": "application/x-www-form-urlencoded",
+	}
+	legacyURL := "https://music.163.com/api/search/get/web?s=" + queryEscape(keyword) +
+		"&type=1&offset=0&limit=30"
+
+	attempts := []httpOptions{
+		{Method: http.MethodPost, Body: form, Cookie: cookie, Headers: cloudHeaders},
+		{Method: http.MethodPost, Body: "", Cookie: cookie, Headers: neteaseHeaders},
+	}
+	if cookie != "" {
+		attempts = append(attempts,
+			httpOptions{Method: http.MethodPost, Body: form, Headers: cloudHeaders},
+			httpOptions{Method: http.MethodPost, Body: "", Headers: neteaseHeaders},
+		)
+	}
+
+	urls := []string{"https://music.163.com/api/cloudsearch/pc", legacyURL}
+	for i, opt := range attempts {
+		raw, err := doRequest(ctx, urls[i%len(urls)], opt)
+		if err != nil {
+			continue
+		}
+		data, err := parseJSON(raw)
+		if err != nil {
+			continue
+		}
+		if songs := arr(dig(data, "result", "songs")); len(songs) > 0 {
+			return songs
+		}
+	}
+	return nil
 }
 
 // detail 通过歌曲详情接口获取封面与时长（旧专辑接口已不可用）。
@@ -91,10 +124,13 @@ func (NetEase) detail(ctx context.Context, songID, cookie string) (string, int64
 		return "", 0
 	}
 
-	cover := strings.Replace(str(dig(song, "album", "picUrl")), "http://", "https://", 1)
+	cover := firstNonEmpty(str(dig(song, "album", "picUrl")), str(dig(song, "al", "picUrl")))
+	cover = strings.Replace(cover, "http://", "https://", 1)
 
 	var duration int64
 	if v, ok := song["duration"].(float64); ok {
+		duration = int64(v)
+	} else if v, ok := song["dt"].(float64); ok {
 		duration = int64(v)
 	}
 	return cover, duration
