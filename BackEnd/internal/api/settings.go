@@ -24,6 +24,8 @@ var defaultSettings = map[string]string{
 	"log_retention_days":    "30",
 	"auto_switch_cookie":    "1",
 	"cookie_fail_threshold": "3",
+	"auto_refresh_cookie":   "1",
+	"cookie_refresh_hours":  "12",
 	"allow_public_api":      "1",
 }
 
@@ -84,6 +86,8 @@ type settingsUpdateRequest struct {
 	LogRetentionDays    *int    `json:"log_retention_days"`
 	AutoSwitchCookie    *bool   `json:"auto_switch_cookie"`
 	CookieFailThreshold *int    `json:"cookie_fail_threshold"`
+	AutoRefreshCookie   *bool   `json:"auto_refresh_cookie"`
+	CookieRefreshHours  *int    `json:"cookie_refresh_hours"`
 	AllowPublicAPI      *bool   `json:"allow_public_api"`
 }
 
@@ -145,6 +149,17 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request, _ 
 			return
 		}
 		updates["cookie_fail_threshold"] = strconv.Itoa(n)
+	}
+	if req.AutoRefreshCookie != nil {
+		updates["auto_refresh_cookie"] = boolToStr(*req.AutoRefreshCookie)
+	}
+	if req.CookieRefreshHours != nil {
+		n := *req.CookieRefreshHours
+		if n < 1 || n > 168 {
+			httpx.Fail(w, httpx.CodeBadRequest, "续期间隔需在 1-168 小时之间")
+			return
+		}
+		updates["cookie_refresh_hours"] = strconv.Itoa(n)
 	}
 	if req.AllowPublicAPI != nil {
 		updates["allow_public_api"] = boolToStr(*req.AllowPublicAPI)

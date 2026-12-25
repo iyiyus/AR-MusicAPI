@@ -14,7 +14,17 @@
       <ArtTableHeader v-model:columns="columnChecks" :loading="loading" @refresh="refreshData">
         <template #left>
           <ElSpace wrap>
-            <ElButton type="primary" @click="openAdd" v-ripple>新增 Cookie</ElButton>
+            <ElButton type="primary" @click="openQRSignIn" v-ripple>扫码登录</ElButton>
+            <ElButton @click="openAdd" v-ripple>新增 Cookie</ElButton>
+            <ElButton
+              type="success"
+              plain
+              :disabled="!selectedRows.length"
+              @click="batchRefresh"
+              v-ripple
+            >
+              续期选中
+            </ElButton>
             <ElButton :disabled="!selectedRows.length" @click="batchToggle" v-ripple>
               启用 / 禁用
             </ElButton>
@@ -94,7 +104,7 @@
           :closable="false"
           show-icon
           title="获取方式"
-          description="登录对应音乐网站后按 F12，在 Network 中任选一个请求，复制请求头里完整的 Cookie 值。"
+          description="推荐使用「扫码登录」自动获取含续期令牌的完整 Cookie；也可登录对应音乐网站后按 F12，在 Network 中复制请求头里完整的 Cookie 值。QQ 音乐需含 refresh_key / psrf_qqrefresh_token，酷狗需含 t / token，才能自动续期。"
         />
       </ElForm>
 
@@ -103,22 +113,108 @@
         <ElButton type="primary" :loading="saving" @click="submit">保存</ElButton>
       </template>
     </ElDialog>
+
+    <!-- 扫码登录 -->
+    <ElDialog
+      v-model="qrDialogVisible"
+      title="扫码登录（自动续期）"
+      width="480px"
+      destroy-on-close
+      @closed="stopQRPoll"
+    >
+      <ElForm label-width="80px">
+        <ElFormItem label="音乐源">
+          <ElRadioGroup v-model="qrSource" :disabled="qrLoading">
+            <ElRadio value="qqmusic">QQ音乐</ElRadio>
+            <ElRadio value="wyy">网易云音乐</ElRadio>
+          </ElRadioGroup>
+        </ElFormItem>
+      </ElForm>
+
+      <div class="qr-preview">
+        <img v-if="qrSession?.image" :src="qrSession.image" alt="登录二维码" class="qr-image" />
+        <QrcodeVue
+          v-else-if="qrSession?.url"
+          :value="qrSession.url"
+          :size="180"
+          level="M"
+          background="#ffffff"
+          foreground="#000000"
+          class="qr-image"
+        />
+        <div v-else class="qr-placeholder">点击「生成二维码」后使用手机扫码登录</div>
+      </div>
+
+      <ElAlert
+        v-if="qrStatusText"
+        :type="qrStatusType"
+        :closable="false"
+        show-icon
+        :title="qrStatusText"
+        class="mb-3"
+      />
+
+      <ElAlert
+        type="info"
+        :closable="false"
+        show-icon
+        title="说明"
+        description="扫码登录会把续期令牌一并写入 Cookie 池，后台按设置自动续期；酷狗暂不支持扫码，请粘贴包含 t、token 的完整 Cookie，同样支持 token 自动续期。"
+      />
+
+      <template #footer>
+        <ElButton @click="qrDialogVisible = false">关闭</ElButton>
+        <ElButton type="primary" :loading="qrLoading" @click="startQR">
+          {{ qrSession ? '刷新二维码' : '生成二维码' }}
+        </ElButton>
+      </template>
+    </ElDialog>
   </div>
 </template>
 
+<style scoped>
+  .qr-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 200px;
+    margin-bottom: 16px;
+  }
+
+  .qr-image {
+    width: 180px;
+    height: 180px;
+    background: #fff;
+    border: 1px solid var(--el-border-color);
+    border-radius: 6px;
+    padding: 6px;
+    box-sizing: border-box;
+  }
+
+  .qr-placeholder {
+    color: var(--el-text-color-secondary);
+    font-size: 13px;
+  }
+</style>
+
 <script setup lang="ts">
-  import { h, ref } from 'vue'
+  import { h, onUnmounted, ref } from 'vue'
+  import QrcodeVue from 'qrcode.vue'
   import { ElButton, ElMessage, ElMessageBox, ElSwitch, ElTag } from 'element-plus'
-  import ArtButtonTable from '@/components/core/forms/art-button-table/index.vue'
   import { useTable } from '@/hooks/core/useTable'
   import {
     addCookies,
     deleteCookies,
     fetchCookieList,
+    pollQRSignIn,
+    refreshCookies,
     resetCookies,
+    startQRSignIn,
     toggleCookies,
     updateCookie,
-    type CookieItem
+    type CookieItem,
+    type CookieRefreshResult,
+    type QRSignInSession
   } from '@/api/music'
   import {
     SOURCE_COLORS,
@@ -208,6 +304,21 @@
             )
         },
         {
+          prop: 'login_method',
+          label: '登录方式',
+          width: 100,
+          formatter: (row: CookieItem) =>
+            h(
+              ElTag,
+              {
+                size: 'small',
+                effect: 'plain',
+                type: row.login_method === 'qr' ? 'success' : 'info'
+              },
+              () => (row.login_method === 'qr' ? '扫码登录' : 'cookie登录')
+            )
+        },
+        {
           prop: 'cookie',
           label: 'Cookie',
           minWidth: 300,
@@ -262,19 +373,53 @@
           formatter: (row: CookieItem) => formatTime(row.last_used)
         },
         {
+          prop: 'refresh_at',
+          label: '自动续期',
+          width: 180,
+          formatter: (row: CookieItem) =>
+            h('div', { class: 'flex flex-col gap-0.5' }, [
+              h(
+                'span',
+                { class: 'text-xs' },
+                row.refresh_count > 0
+                  ? `已续期 ${row.refresh_count} 次 · ${formatTime(row.refresh_at)}`
+                  : '未续期'
+              ),
+              row.refresh_error
+                ? h(
+                    'span',
+                    {
+                      class: 'text-xs text-error truncate',
+                      title: row.refresh_error
+                    },
+                    truncate(row.refresh_error, 26)
+                  )
+                : null
+            ])
+        },
+        {
           prop: 'operation',
           label: '操作',
-          width: 130,
+          width: 260,
           fixed: 'right',
           formatter: (row: CookieItem) =>
-            h('div', [
-              h(ArtButtonTable, { type: 'edit', onClick: () => openEdit(row) }),
-              h(ArtButtonTable, {
-                type: 'view',
-                icon: 'ri:refresh-line',
-                onClick: () => resetOne(row)
-              }),
-              h(ArtButtonTable, { type: 'delete', onClick: () => removeOne(row) })
+            h('div', { class: 'inline-flex items-center gap-1.5' }, [
+              h(
+                ElButton,
+                { type: 'primary', plain: true, size: 'small', onClick: () => openEdit(row) },
+                () => '编辑'
+              ),
+              h(
+                ElButton,
+                { type: 'success', plain: true, size: 'small', onClick: () => refreshOne(row) },
+                () => '续期'
+              ),
+              h(ElButton, { size: 'small', onClick: () => resetOne(row) }, () => '重置'),
+              h(
+                ElButton,
+                { type: 'danger', plain: true, size: 'small', onClick: () => removeOne(row) },
+                () => '删除'
+              )
             ])
         }
       ]
@@ -425,5 +570,132 @@
     }
     await deleteCookies(selectedRows.value.map((item) => item.id))
     refreshData()
+  }
+
+  // ---- 手动续期 ----
+  const showRefreshResult = (results: CookieRefreshResult[]) => {
+    const okCount = results.filter((item) => item.ok).length
+    const failed = results.filter((item) => !item.ok)
+    if (!failed.length) {
+      ElMessage.success(`续期成功 ${okCount} 条`)
+    } else {
+      ElMessage.warning(`续期成功 ${okCount} 条，失败 ${failed.length} 条：${failed[0].msg}`)
+    }
+  }
+
+  const refreshOne = async (row: CookieItem) => {
+    try {
+      const res = await refreshCookies([row.id])
+      showRefreshResult(res.results)
+    } catch {
+      // 错误提示由请求层统一处理
+    }
+    refreshData()
+  }
+
+  const batchRefresh = async () => {
+    const ids = selectedRows.value.map((item) => item.id)
+    if (!ids.length) return
+    try {
+      const res = await refreshCookies(ids)
+      showRefreshResult(res.results)
+    } catch {
+      // 错误提示由请求层统一处理
+    }
+    refreshData()
+  }
+
+  // ---- 扫码登录 ----
+  const qrDialogVisible = ref(false)
+  const qrSource = ref<'qqmusic' | 'wyy'>('qqmusic')
+  const qrLoading = ref(false)
+  const qrSession = ref<QRSignInSession | null>(null)
+  const qrStatusText = ref('')
+  const qrStatusType = ref<'info' | 'success' | 'warning' | 'error'>('info')
+  let qrTimer: ReturnType<typeof setInterval> | null = null
+  let qrPolling = false
+
+  const stopQRPoll = () => {
+    if (qrTimer !== null) {
+      clearInterval(qrTimer)
+      qrTimer = null
+    }
+    qrPolling = false
+  }
+
+  onUnmounted(stopQRPoll)
+
+  const openQRSignIn = () => {
+    stopQRPoll()
+    qrSession.value = null
+    qrStatusText.value = ''
+    qrStatusType.value = 'info'
+    qrDialogVisible.value = true
+  }
+
+  const startQR = async () => {
+    stopQRPoll()
+    qrSession.value = null
+    qrLoading.value = true
+    qrStatusText.value = '正在生成二维码...'
+    qrStatusType.value = 'info'
+    try {
+      const session = await startQRSignIn(qrSource.value)
+      qrSession.value = session
+      qrStatusText.value =
+        session.source === 'qqmusic'
+          ? '请使用手机 QQ 扫码登录 QQ 音乐'
+          : '请使用网易云音乐 App 扫码登录'
+      qrStatusType.value = 'info'
+
+      let ticks = 0
+      qrTimer = setInterval(async () => {
+        if (qrPolling) return
+        qrPolling = true
+        try {
+          const res = await pollQRSignIn(session.session_id)
+          if (res.status === 'confirmed') {
+            stopQRPoll()
+            qrStatusText.value = '登录成功，含续期令牌的 Cookie 已写入 Cookie 池'
+            qrStatusType.value = 'success'
+            ElMessage.success('扫码登录成功，Cookie 已保存')
+            qrDialogVisible.value = false
+            refreshData()
+            return
+          }
+          if (res.status === 'scanned') {
+            qrStatusText.value = '已扫码，请在手机上确认登录'
+            qrStatusType.value = 'warning'
+          } else if (res.status === 'expired' || res.status === 'refused') {
+            stopQRPoll()
+            qrStatusText.value =
+              res.status === 'expired' ? '二维码已过期，请重新生成' : '已取消登录'
+            qrStatusType.value = 'warning'
+          } else if (res.status === 'error') {
+            stopQRPoll()
+            qrStatusText.value = res.msg || '查询扫码状态失败，请刷新二维码重试'
+            qrStatusType.value = 'error'
+          } else if (res.status === 'waiting') {
+            qrStatusText.value = '请使用手机扫码登录'
+            qrStatusType.value = 'info'
+          }
+          if (++ticks > 180) {
+            stopQRPoll()
+            qrStatusText.value = '扫码超时，请重新生成二维码'
+            qrStatusType.value = 'warning'
+          }
+        } catch (err: any) {
+          qrStatusText.value = err?.message || '查询扫码状态失败，请刷新二维码重试'
+          qrStatusType.value = 'error'
+        } finally {
+          qrPolling = false
+        }
+      }, 2000)
+    } catch {
+      qrStatusText.value = '二维码生成失败，请稍后重试'
+      qrStatusType.value = 'error'
+    } finally {
+      qrLoading.value = false
+    }
   }
 </script>

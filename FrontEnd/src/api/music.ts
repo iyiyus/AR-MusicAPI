@@ -47,12 +47,40 @@ export interface CookieItem {
   source: string
   cookie: string
   remark: string
+  login_method: string
   status: number
   fail_count: number
   call_count: number
   last_used: string | null
+  refresh_at: string | null
+  refresh_error: string
+  refresh_count: number
   created_at: string
   updated_at: string
+}
+
+/** 手动续期结果 */
+export interface CookieRefreshResult {
+  id: number
+  source: string
+  ok: boolean
+  msg: string
+}
+
+/** 扫码登录会话 */
+export interface QRSignInSession {
+  session_id: string
+  source: string
+  image: string
+  url: string
+  expires_in: number
+}
+
+export interface QRSignInStatus {
+  status: 'waiting' | 'scanned' | 'confirmed' | 'expired' | 'refused' | 'error'
+  msg?: string
+  id?: number
+  source?: string
 }
 
 /** 调用日志 */
@@ -90,6 +118,8 @@ export interface SettingsPayload {
   log_retention_days: string
   auto_switch_cookie: string
   cookie_fail_threshold: string
+  auto_refresh_cookie: string
+  cookie_refresh_hours: string
   allow_public_api: string
   sources: MusicSource[]
   account?: {
@@ -197,6 +227,33 @@ export function resetCookies(ids: number[]) {
     url: '/api/cookie/reset',
     params: { ids },
     showSuccessMessage: true
+  })
+}
+
+/** 手动续期 Cookie */
+export function refreshCookies(ids: number[]) {
+  return request.post<{ results: CookieRefreshResult[] }>({
+    url: '/api/cookie/refresh',
+    params: { ids },
+    showSuccessMessage: false
+  })
+}
+
+/** 开始扫码登录（生成二维码） */
+export function startQRSignIn(source: string) {
+  return request.post<QRSignInSession>({
+    url: '/api/cookie/qr/start',
+    params: { source },
+    showSuccessMessage: false
+  })
+}
+
+/** 轮询扫码登录状态 */
+export function pollQRSignIn(sessionId: string) {
+  return request.get<QRSignInStatus>({
+    url: '/api/cookie/qr/status',
+    params: { session_id: sessionId },
+    showSuccessMessage: false
   })
 }
 

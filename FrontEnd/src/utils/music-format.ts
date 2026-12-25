@@ -2,16 +2,14 @@
 export const SOURCE_LABELS: Record<string, string> = {
   qqmusic: 'QQ音乐',
   wyy: '网易云音乐',
-  kugou: '酷狗音乐',
-  qishui: '汽水音乐'
+  kugou: '酷狗音乐'
 }
 
 /** 音乐源标识色（同属主色系，仅以深浅区分，避免与状态色混淆） */
 export const SOURCE_COLORS: Record<string, string> = {
   qqmusic: 'var(--el-color-primary)',
   wyy: 'var(--el-color-primary-dark-2)',
-  kugou: 'var(--el-color-primary-light-3)',
-  qishui: 'var(--el-color-primary-light-5)'
+  kugou: 'var(--el-color-primary-light-3)'
 }
 
 /** 取音乐源名称 */

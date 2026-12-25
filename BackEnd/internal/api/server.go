@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ar-musicapi/internal/config"
@@ -28,6 +29,12 @@ type Server struct {
 	jwt         *jwtx.Manager
 	startAt     time.Time
 	installMode bool // 未安装时仅开放安装接口
+
+	refreshMu  sync.Mutex
+	refreshing map[uint]bool
+
+	qrMu       sync.Mutex
+	qrSessions map[string]*qrSession
 }
 
 // New 创建 Server。st == nil 表示未安装引导模式。
@@ -43,6 +50,8 @@ func New(cfg *config.Config, st *store.Store, reg *music.Registry) *Server {
 		jwt:         jwtx.NewManager(secret),
 		startAt:     time.Now(),
 		installMode: st == nil,
+		refreshing:  make(map[uint]bool),
+		qrSessions:  make(map[string]*qrSession),
 	}
 }
 
@@ -80,6 +89,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/cookie/delete", s.auth(s.handleCookieDelete))
 	mux.HandleFunc("POST /api/cookie/toggle", s.auth(s.handleCookieToggle))
 	mux.HandleFunc("POST /api/cookie/reset", s.auth(s.handleCookieReset))
+	mux.HandleFunc("POST /api/cookie/refresh", s.auth(s.handleCookieRefresh))
+	mux.HandleFunc("POST /api/cookie/qr/start", s.auth(s.handleQRSignInStart))
+	mux.HandleFunc("GET /api/cookie/qr/status", s.auth(s.handleQRSignInStatus))
 
 	// ---- 调用日志 ----
 	mux.HandleFunc("GET /api/log/list", s.auth(s.handleLogList))

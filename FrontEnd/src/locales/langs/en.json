@@ -130,10 +130,10 @@
   "login": {
     "leftView": {
       "title": "Unified music request API",
-      "subTitle": "Aggregates QQ Music, NetEase, Kugou and Qishui, returning a playable URL in one request",
-      "f1": "Cookie pool scheduling with automatic failover",
+      "subTitle": "Aggregates QQ Music, NetEase and Kugou, returning a playable URL in one request",
+      "f1": "Cookie pool scheduling with automatic refresh and failover",
       "f2": "Real-time call logs and success rate",
-      "f3": "Search by song name or track ID",
+      "f3": "QR sign-in for automatic login renewal",
       "f4": "Plain GET endpoint, easy to integrate anywhere",
       "footer": "For personal study and research only"
     },

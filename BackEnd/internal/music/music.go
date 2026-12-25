@@ -22,12 +22,13 @@ var ErrNotFound = errors.New("未找到歌曲")
 // ErrNoCookie 该音乐源没有可用 Cookie。
 var ErrNoCookie = errors.New("Cookie 池为空，请先在后台添加 Cookie")
 
-// ErrNoSearch 该音乐源不支持按歌名搜索。
-var ErrNoSearch = errors.New("该音乐源不支持按歌名搜索，请改用歌曲ID或分享链接")
+// ErrNoRefreshToken Cookie 缺少自动续期所需的刷新令牌。
+var ErrNoRefreshToken = errors.New("Cookie 缺少续期令牌，请使用后台扫码登录或粘贴完整 Cookie")
 
-// Detailer 支持按歌曲 ID 直接解析的音乐源。
-type Detailer interface {
-	Detail(ctx context.Context, trackID, cookie string) (*Result, error)
+// Refresher 支持自动续期的音乐源。
+type Refresher interface {
+	// Refresh 使用当前 Cookie 换取新的登录态 Cookie。
+	Refresh(ctx context.Context, cookie string) (string, error)
 }
 
 // Result 统一的点歌结果。
@@ -68,11 +69,10 @@ type Registry struct {
 
 // NewRegistry 创建注册表并注册内置音乐源。
 func NewRegistry() *Registry {
-	r := &Registry{searchers: make(map[string]Searcher, 4)}
+	r := &Registry{searchers: make(map[string]Searcher, 3)}
 	r.Register(QQMusic{})
 	r.Register(NetEase{})
 	r.Register(KuGou{})
-	r.Register(QiShui{})
 	return r
 }
 
@@ -119,6 +119,12 @@ type httpOptions struct {
 }
 
 func doRequest(ctx context.Context, rawURL string, opt httpOptions) ([]byte, error) {
+	data, _, err := doRequestWithHeaders(ctx, rawURL, opt)
+	return data, err
+}
+
+// doRequestWithHeaders 与 doRequest 相同，但额外返回响应头（续期需要 Set-Cookie）。
+func doRequestWithHeaders(ctx context.Context, rawURL string, opt httpOptions) ([]byte, http.Header, error) {
 	method := opt.Method
 	if method == "" {
 		method = http.MethodGet
@@ -131,7 +137,7 @@ func doRequest(ctx context.Context, rawURL string, opt httpOptions) ([]byte, err
 
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("User-Agent", defaultUA)
 	req.Header.Set("Accept", "*/*")
@@ -144,18 +150,18 @@ func doRequest(ctx context.Context, rawURL string, opt httpOptions) ([]byte, err
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if resp.StatusCode >= 400 {
-		return data, fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
+		return data, resp.Header, fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
 	}
-	return data, nil
+	return data, resp.Header, nil
 }
 
 func getJSON(ctx context.Context, rawURL, cookie string, headers map[string]string) (map[string]interface{}, error) {

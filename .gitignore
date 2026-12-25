@@ -6,10 +6,13 @@ dist-ssr/
 
 # 本地打好的部署包
 publish/
+build/
 *.zip
 
 # 后端运行文件（含数据库密码，请勿提交）
 BackEnd/config.json
+BackEnd/install.lock
+FrontEnd/package-lock.json
 BackEnd/*.exe
 BackEnd/*.exe~
 BackEnd/*.log

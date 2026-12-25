@@ -45,10 +45,14 @@ CREATE TABLE IF NOT EXISTS cookies (
   source VARCHAR(50) NOT NULL COMMENT '音乐源',
   cookie TEXT NOT NULL COMMENT 'Cookie字符串',
   remark VARCHAR(255) DEFAULT '' COMMENT '备注',
+  login_method VARCHAR(20) NOT NULL DEFAULT 'manual' COMMENT '登录方式：qr扫码/manual cookie登录',
   status TINYINT(1) DEFAULT 1 COMMENT '状态：1启用 0禁用',
   fail_count INT DEFAULT 0 COMMENT '连续失败次数',
   call_count INT DEFAULT 0 COMMENT '调用次数',
   last_used DATETIME DEFAULT NULL COMMENT '最后使用时间',
+  refresh_at DATETIME DEFAULT NULL COMMENT '最后续期时间',
+  refresh_error VARCHAR(255) NOT NULL DEFAULT '' COMMENT '最近一次续期失败原因',
+  refresh_count INT NOT NULL DEFAULT 0 COMMENT '成功续期次数',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -91,7 +95,8 @@ CREATE TABLE IF NOT EXISTS settings (
 INSERT INTO settings (key_name, key_value) VALUES
   ('default_source','qqmusic'),('site_name','AR-musicAPI'),('site_icon',''),
   ('log_retention_days','30'),('auto_switch_cookie','1'),
-  ('cookie_fail_threshold','3'),('allow_public_api','1')
+  ('cookie_fail_threshold','3'),('auto_refresh_cookie','1'),
+  ('cookie_refresh_hours','12'),('allow_public_api','1')
 ON DUPLICATE KEY UPDATE key_value = VALUES(key_value);
 `
 

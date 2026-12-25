@@ -7,7 +7,8 @@
         AR-musicAPI 是一套开箱即用的多平台音乐解析接口服务，自带管理后台
       </p>
       <p class="mt-1 text-g-700">
-        支持 QQ 音乐、网易云音乐、酷狗音乐与汽水音乐，可按歌名或歌手搜索，并返回播放直链与歌词
+        支持 QQ 音乐、网易云音乐、酷狗音乐，可按歌名或歌手搜索，并返回播放直链与歌词；Cookie
+        支持扫码登录与自动续期
       </p>
       <p class="mt-1 text-sm text-g-500">
         后端 Gin + MySQL · 前端 Vue3 + TypeScript + Vite + Element Plus

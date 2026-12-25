@@ -73,6 +73,18 @@
               <span class="ml-3 text-sm text-g-500">请求失败时自动换用下一条 Cookie</span>
             </ElFormItem>
 
+            <ElFormItem label="Cookie 自动续期">
+              <ElSwitch v-model="form.auto_refresh_cookie" />
+              <span class="ml-3 text-sm text-g-500">登录态失效时自动续期并重试，后台定时刷新</span>
+            </ElFormItem>
+
+            <ElFormItem label="续期间隔（小时）">
+              <ElInputNumber v-model="form.cookie_refresh_hours" :min="1" :max="168" />
+              <span class="ml-3 text-sm text-g-500"
+                >1 - 168 小时，QQ 音乐票据有效期 1 天，建议不超过 12 小时</span
+              >
+            </ElFormItem>
+
             <ElFormItem label="开放公开接口">
               <ElSwitch v-model="form.allow_public_api" />
               <span class="ml-3 text-sm text-g-500">
@@ -154,17 +166,12 @@
 
         <ElDescriptions :column="1" border size="small">
           <ElDescriptionsItem label="source">
-            qqmusic / wyy / kugou / qishui，缺省使用默认音源
+            qqmusic / wyy / kugou，缺省使用默认音源
           </ElDescriptionsItem>
-          <ElDescriptionsItem label="id">
-            歌曲 ID 或分享链接（汽水音乐可直接传）
-          </ElDescriptionsItem>
-          <ElDescriptionsItem label="name">歌曲名（汽水音乐也支持）</ElDescriptionsItem>
+          <ElDescriptionsItem label="name">歌曲名（必填）</ElDescriptionsItem>
         </ElDescriptions>
 
-        <pre class="art-card-xs p-3 text-xs whitespace-pre-wrap">{{
-          sampleResponse
-        }}</pre>
+        <pre class="art-card-xs p-3 text-xs whitespace-pre-wrap">{{ sampleResponse }}</pre>
       </div>
     </ElCard>
   </div>
@@ -202,6 +209,8 @@
     log_retention_days: 30,
     cookie_fail_threshold: 3,
     auto_switch_cookie: true,
+    auto_refresh_cookie: true,
+    cookie_refresh_hours: 12,
     allow_public_api: true
   })
 
@@ -241,6 +250,8 @@
         log_retention_days: Number(data.log_retention_days || 30),
         cookie_fail_threshold: Number(data.cookie_fail_threshold || 3),
         auto_switch_cookie: toBool(data.auto_switch_cookie),
+        auto_refresh_cookie: toBool(data.auto_refresh_cookie),
+        cookie_refresh_hours: Number(data.cookie_refresh_hours || 12),
         allow_public_api: toBool(data.allow_public_api)
       }
     } catch {
@@ -268,6 +279,8 @@
         log_retention_days: Number(form.value.log_retention_days),
         cookie_fail_threshold: Number(form.value.cookie_fail_threshold),
         auto_switch_cookie: form.value.auto_switch_cookie,
+        auto_refresh_cookie: form.value.auto_refresh_cookie,
+        cookie_refresh_hours: Number(form.value.cookie_refresh_hours),
         allow_public_api: form.value.allow_public_api
       })
 

@@ -52,14 +52,7 @@ func (s *Server) handleMusicSearch(w http.ResponseWriter, r *http.Request) {
 		name = httpx.QueryStr(r, "s")
 	}
 
-	// 汽水音乐等源不支持按歌名搜索，可传歌曲 ID 或分享链接。
-	rawID := httpx.QueryStr(r, "id")
-	if rawID == "" {
-		rawID = httpx.QueryStr(r, "url")
-	}
-	trackID := music.ExtractTrackID(rawID)
-
-	if name == "" && trackID == "" {
+	if name == "" {
 		writeMusicJSON(w, musicAPIResponse{Code: httpx.CodeBadRequest, Msg: "请输入歌曲名"})
 		return
 	}
@@ -70,7 +63,7 @@ func (s *Server) handleMusicSearch(w http.ResponseWriter, r *http.Request) {
 		singer = httpx.QueryStr(r, "artist")
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 
 	if !s.publicAPIAvailable(r) {
@@ -93,40 +86,14 @@ func (s *Server) handleMusicSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	started := time.Now()
-
-	var (
-		result *music.Result
-		err    error
-	)
-	if trackID != "" {
-		detailer, ok := searcher.(music.Detailer)
-		if !ok {
-			writeMusicJSON(w, musicAPIResponse{
-				Code:   httpx.CodeBadRequest,
-				Msg:    "该音乐源不支持按 ID 解析",
-				Source: source,
-			})
-			return
-		}
-		result, err = s.runDetail(ctx, source, detailer, trackID)
-	} else {
-		result, err = s.runSearch(ctx, searcher, name, singer)
-	}
-
+	result, err := s.runSearch(ctx, searcher, name, singer)
 	duration := time.Since(started).Milliseconds()
-	logName := name
-	if logName == "" {
-		logName = trackID
-	}
-	s.writeMusicLog(r, source, logName, result, err, duration)
+	s.writeMusicLog(r, source, name, result, err, duration)
 
 	if err != nil {
 		code := httpx.CodeServerError
-		switch {
-		case errors.Is(err, music.ErrNotFound):
+		if errors.Is(err, music.ErrNotFound) {
 			code = httpx.CodeNotFound
-		case errors.Is(err, music.ErrNoSearch):
-			code = httpx.CodeBadRequest
 		}
 		writeMusicJSON(w, musicAPIResponse{Code: code, Msg: err.Error(), Source: source})
 		return
@@ -178,23 +145,23 @@ func (s *Server) runSearch(ctx context.Context, searcher music.Searcher, name, s
 	if cookie != "" {
 		_ = s.store.ReportCookie(ctx, searcher.Source(), cookie, err == nil)
 	}
-	return result, err
-}
 
-// runDetail 按歌曲 ID 解析（汽水音乐等无搜索接口的源）。
-func (s *Server) runDetail(ctx context.Context, source string, detailer music.Detailer, trackID string) (*music.Result, error) {
-	threshold := 3
-	if raw, err := s.store.GetSetting(ctx, "cookie_fail_threshold"); err == nil && raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-			threshold = n
+	// 登录态失效时尝试自动续期并重试一次。
+	if err != nil || (result != nil && result.MusicURL == "" && result.Note == "") {
+		if refreshed, ok := s.tryRefreshCookie(ctx, searcher.Source(), cookie); ok {
+			retry, rerr := searcher.Search(ctx, name, singer, refreshed)
+			if rerr == nil && retry != nil {
+				_ = s.store.ReportCookie(ctx, searcher.Source(), refreshed, true)
+				return retry, nil
+			}
+			_ = s.store.ReportCookie(ctx, searcher.Source(), refreshed, false)
+			if rerr != nil {
+				err = rerr
+			}
+			if retry != nil {
+				result = retry
+			}
 		}
-	}
-
-	cookie, _ := s.store.PickCookie(ctx, source, threshold)
-
-	result, err := detailer.Detail(ctx, trackID, cookie)
-	if cookie != "" {
-		_ = s.store.ReportCookie(ctx, source, cookie, err == nil)
 	}
 	return result, err
 }

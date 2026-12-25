@@ -31,9 +31,7 @@
           <h1 class="hero-title">
             在线搜歌，一条请求拿到<span class="hero-accent">播放直链</span>
           </h1>
-          <p class="hero-sub">
-            QQ音乐、网易云、酷狗、汽水音乐，一次检索即可试听并复制链接
-          </p>
+          <p class="hero-sub"> QQ音乐、网易云、酷狗，一次检索即可试听并复制链接 </p>
 
           <!-- 搜索面板 -->
           <div class="search-panel">
@@ -115,7 +113,9 @@
                   <div class="min-w-0 flex-1">
                     <div class="flex-c gap-2">
                       <h3 class="result-title">{{ result.title }}</h3>
-                      <ElTag size="small" effect="light" round>{{ sourceName(result.source) }}</ElTag>
+                      <ElTag size="small" effect="light" round>{{
+                        sourceName(result.source)
+                      }}</ElTag>
                     </div>
                     <p class="result-singer">{{ result.singer }}</p>
 
@@ -219,7 +219,9 @@
             </thead>
             <tbody>
               <tr v-for="row in params" :key="row.name">
-                <td><code>{{ row.name }}</code></td>
+                <td
+                  ><code>{{ row.name }}</code></td
+                >
                 <td>{{ row.type }}</td>
                 <td>{{ row.desc }}</td>
               </tr>
@@ -253,8 +255,7 @@
     { key: 'all', name: '全部音源', color: 'var(--el-color-primary)' },
     { key: 'qqmusic', name: 'QQ音乐', color: '#5D87FF' },
     { key: 'wyy', name: '网易云音乐', color: '#FA8A6C' },
-    { key: 'kugou', name: '酷狗音乐', color: '#FFAF20' },
-    { key: 'qishui', name: '汽水音乐', color: '#14DEBA' }
+    { key: 'kugou', name: '酷狗音乐', color: '#FFAF20' }
   ]
 
   const features = [
@@ -279,10 +280,9 @@
     {
       name: 'source',
       type: 'string',
-      desc: 'qqmusic / wyy / kugou / qishui，缺省使用默认音源'
+      desc: 'qqmusic / wyy / kugou，缺省使用默认音源'
     },
-    { name: 'id', type: 'string', desc: '歌曲 ID 或分享链接（汽水音乐可直接传）' },
-    { name: 'name', type: 'string', desc: '歌曲名（汽水音乐也支持）' },
+    { name: 'name', type: 'string', desc: '歌曲名（必填）' },
     { name: 'singer', type: 'string', desc: '歌手名，可选，用于避开翻唱、精准命中原唱' }
   ]
 
@@ -429,11 +429,9 @@
 
     try {
       const singerValue = singer.value.trim()
-      const isQishuiID =
-        source.value === 'qishui' &&
-        (/^\d{10,25}$/.test(value) || /track_id=|qishui\.douyin\.com/i.test(value))
       const res = await searchMusic({
-        ...(isQishuiID ? { id: value } : { name: value, singer: singerValue || undefined }),
+        name: value,
+        singer: singerValue || undefined,
         source: source.value === 'all' ? undefined : source.value
       })
 

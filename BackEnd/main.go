@@ -55,6 +55,9 @@ func main() {
 
 	registry := music.NewRegistry()
 	server := api.New(cfg, st, registry)
+	refreshCtx, refreshCancel := context.WithCancel(context.Background())
+	defer refreshCancel()
+	go server.StartCookieRefresher(refreshCtx)
 	startHTTP(cfg.Server.Port, server)
 }
 

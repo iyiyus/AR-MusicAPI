@@ -2,7 +2,7 @@
 
 多音源音乐解析 API + 可视化管理后台。
 
-对外提供统一的点歌接口，支持 QQ 音乐、网易云音乐、酷狗音乐、汽水音乐；内置管理后台，可管理 Cookie 池、查看调用日志与运行数据，并直接在后台播放解析结果（含逐行滚动歌词）。
+对外提供统一的点歌接口，支持 QQ 音乐、网易云音乐、酷狗音乐；内置管理后台，可管理 Cookie 池（扫码登录 + 自动续期）、查看调用日志与运行数据，并直接在后台播放解析结果（含逐行滚动歌词）。
 
 > 仓库：<https://github.com/iyiyus/AR-MusicAPI>
 >
@@ -12,9 +12,10 @@
 
 ## 功能特性
 
-- **多音源解析**：QQ 音乐、网易云音乐、酷狗音乐、汽水音乐（按歌曲 ID / 分享链接）
+- **多音源解析**：QQ 音乐、网易云音乐、酷狗音乐（按歌名搜索，支持传入歌手名精确定位）
 - **精准匹配**：支持传入歌手名，优先命中原唱，自动避开翻唱与同名 DJ 版
 - **字段完整**：播放直链、封面、纯文本歌词、带时间轴的 LRC 歌词、歌曲时长
+- **Cookie 自动续期**：QQ 音乐 / 网易云支持后台扫码登录获取续期令牌，酷狗支持 token 续期；定时续期 + 失效按需续期，可手动触发
 - **可视化管理后台**：运行概览、Cookie 池、调用日志、系统设置
 - **在线试听**：日志列表可直接播放，封面可点击放大，歌词随播放进度逐行滚动并居中
 - **鉴权与安全**：JWT 登录、密码加密存储、公开接口可开关、Cookie 加密保存
@@ -114,9 +115,9 @@ pnpm dev
 | --- | --- |
 | `/` | 点歌首页（在线搜索试听） |
 | `/dashboard` | 运行概览（调用量、成功率、趋势、最近调用） |
-| `/cookie` | Cookie 池管理（按音源维护登录 Cookie） |
+| `/cookie` | Cookie 池管理（扫码登录、手动续期、按音源维护登录 Cookie） |
 | `/log` | 调用日志（筛选、详情、播放） |
-| `/settings` | 系统设置（站点信息、默认音源、账号密码） |
+| `/settings` | 系统设置（站点信息、默认音源、Cookie 自动续期、账号密码） |
 
 ## 配置说明
 
@@ -149,10 +150,9 @@ pnpm dev
 
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
-| `name` | 是 | 歌曲名，兼容 `keyword` / `s`；汽水音乐也支持 |
+| `name` | 是 | 歌曲名，兼容 `keyword` / `s` |
 | `singer` | 否 | 歌手名，用于优先命中原唱，兼容 `artist` |
-| `source` | 否 | `qqmusic` / `wyy` / `kugou` / `qishui`，缺省取系统设置中的默认音源 |
-| `id` | 否 | 歌曲 ID 或分享链接（汽水音乐可直接传） |
+| `source` | 否 | `qqmusic` / `wyy` / `kugou`，缺省取系统设置中的默认音源 |
 
 示例：
 
@@ -179,8 +179,6 @@ curl "http://127.0.0.1:8080/api/music/search?name=晴天&singer=周杰伦&source
 
 > `code` 为 `200` 表示成功；`msg` 非空时通常为提示信息（例如音源未返回直链）。
 
-汽水音乐说明：按 ID / 分享链接解析走 H5 `seo_track` 接口，无需 Cookie；按歌名搜索走 PC `search/mixed` 接口。若上游要求客户端签名，可在 `.env` 中配置 `QISHUI_X_HELIOS`、`QISHUI_X_MEDUSA`，并可选配置 `QISHUI_DEVICE_ID`、`QISHUI_INSTALL_ID`、`QISHUI_FP`。
-
 ### 管理接口（需 `Authorization: <token>`）
 
 | 方法 | 路径 | 说明 |
@@ -199,6 +197,9 @@ curl "http://127.0.0.1:8080/api/music/search?name=晴天&singer=周杰伦&source
 | DELETE | `/api/cookie/delete` | 删除 Cookie |
 | POST | `/api/cookie/toggle` | 启用 / 停用 Cookie |
 | POST | `/api/cookie/reset` | 重置失败计数 |
+| POST | `/api/cookie/refresh` | 手动续期一条或多条 Cookie（JSON `{"ids":[1,2]}`） |
+| POST | `/api/cookie/qr/start` | 发起扫码登录（JSON `{"source":"qqmusic"}` 或 `{"source":"wyy"}`） |
+| GET | `/api/cookie/qr/status` | 轮询扫码状态（`session_id`），成功后自动写入 Cookie 池 |
 | GET | `/api/log/list` | 调用日志分页查询 |
 | DELETE | `/api/log/clear` | 清理日志（按天或全部） |
 | GET | `/api/settings` | 读取系统设置 |
@@ -208,16 +209,22 @@ curl "http://127.0.0.1:8080/api/music/search?name=晴天&singer=周杰伦&source
 
 ## 音源支持
 
-| 音源 | 标识 | 按歌名搜索 | 按 ID / 链接解析 |
-| --- | --- | --- | --- |
-| QQ 音乐 | `qqmusic` | 支持 | 支持 |
-| 网易云音乐 | `wyy` | 支持 | 支持 |
-| 酷狗音乐 | `kugou` | 支持 | 支持 |
-| 汽水音乐 | `qishui` | 支持（可能需要签名头 / Cookie） | 支持 |
+| 音源 | 标识 | 按歌名搜索 | 扫码登录 | Cookie 自动续期 |
+| --- | --- | --- | --- | --- |
+| QQ 音乐 | `qqmusic` | 支持 | 支持 | 支持（`refresh_key` / 登录票据） |
+| 网易云音乐 | `wyy` | 支持 | 支持 | 支持（`MUSIC_U` token 刷新） |
+| 酷狗音乐 | `kugou` | 支持 | 粘贴完整 Cookie | 支持（`t` / `token` 刷新） |
+
+## Cookie 自动续期
+
+- 后台每 30 分钟扫描一次（启动后 45 秒先执行一次），按系统设置中的 `auto_refresh_cookie`（开关）与 `cookie_refresh_hours`（续期间隔，1~168 小时，默认 12）对超过间隔的 Cookie 自动续期。
+- 点歌失败或拿不到直链时，会按需对当前 Cookie 尝试续期一次并重试（同一 Cookie 1 小时内不重复触发）。
+- Cookie 页面支持「扫码登录」（QQ 音乐 / 网易云），登录成功后会把 `refresh_key` 等续期令牌一并存入 Cookie 池；也支持单行或批量「立即续期」，并展示续期次数、时间与失败原因。
+- 手动粘贴的 Cookie 必须包含续期令牌才能自动续期：QQ 音乐需 `refresh_key` 或 `psrf_qqrefresh_token` / `wxrefresh_token`（普通从浏览器复制的 Cookie 通常缺少这些字段，约一天后失效，需要重新扫码）；网易云需有效 `MUSIC_U`；酷狗需 `t` 与 `token`。
+- 旧库升级时启动会自动补齐 `cookies` 表的 `refresh_at`、`refresh_error`、`refresh_count` 列及 `settings` 中的续期配置项。
 
 ## 使用提示
 
-- Cookie 需要填写完整的登录 Cookie；QQ 音乐需包含 `uin`、`qqmusic_key` / `qm_keyst`、`pgv_pvid`，否则可能只能拿到封面与歌词
 - QQ 音乐会员歌曲在 Cookie 有效时可正常返回播放直链；未开通相应权益或 Cookie 缺少鉴权字段时 `music_url` 为空
 - 各平台直链均有时效，解析后请尽快使用
 - 公开接口可在系统设置中关闭，关闭后仅登录用户可调用

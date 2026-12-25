@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -34,7 +35,32 @@ func Open(dsn string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := ensureCookieColumns(db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return &Store{db: db}, nil
+}
+
+// ensureCookieColumns 为旧库补齐全自动续期与登录方式字段（MySQL 1060 忽略已存在列）。
+func ensureCookieColumns(db *sql.DB) error {
+	stmts := []string{
+		"ALTER TABLE cookies ADD COLUMN login_method VARCHAR(20) NOT NULL DEFAULT 'manual' COMMENT '登录方式：qr扫码/manual cookie登录'",
+		"ALTER TABLE cookies ADD COLUMN refresh_at DATETIME DEFAULT NULL COMMENT '最后续期时间'",
+		"ALTER TABLE cookies ADD COLUMN refresh_error VARCHAR(255) NOT NULL DEFAULT '' COMMENT '最近一次续期失败原因'",
+		"ALTER TABLE cookies ADD COLUMN refresh_count INT NOT NULL DEFAULT 0 COMMENT '成功续期次数'",
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil && !isDuplicateColumn(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func isDuplicateColumn(err error) bool {
+	s := err.Error()
+	return strings.Contains(s, "1060") || strings.Contains(s, "Duplicate column name")
 }
 
 // Close 关闭连接池。
